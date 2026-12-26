@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TITAN ROYALE — Prototype</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:system-ui,Arial;color:#fff}
+  #game{display:block;width:100%;height:100%;touch-action:none}
+  #hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #000}
+  .panel{background:#101820bb;border:1px solid #ffffff33;border-radius:10px;padding:8px 11px}
+  #top{position:absolute;top:10px;left:10px;display:flex;gap:8px;flex-wrap:wrap;font-size:13px}
+  #help{position:absolute;top:10px;right:10px;max-width:255px;font-size:12px;line-height:1.45}
+  #status{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-weight:700;font-size:14px;white-space:nowrap}
+  #toast{position:absolute;top:72px;left:50%;transform:translateX(-50%);font-weight:700;color:#ffe58a}
+  #mobile{position:fixed;inset:0;pointer-events:none}
+  .controls{position:absolute;bottom:20px;display:flex;gap:8px;pointer-events:auto}
+  #leftControls{left:14px;align-items:end}
+  #rightControls{right:14px;align-items:end;flex-wrap:wrap;justify-content:flex-end;max-width:48%}
+  button{border:1px solid #ffffff66;background:#172535cc;color:#fff;border-radius:14px;min-width:52px;min-height:48px;font-weight:700;font-size:12px;touch-action:none}
+  button:active{background:#3975a8}
+  #stick{width:116px;height:116px;border-radius:50%;min-width:116px;min-height:116px;background:#ffffff22;border:2px solid #ffffff66;position:relative}
+  #nub{position:absolute;width:42px;height:42px;border-radius:50%;background:#ffffff99;left:35px;top:35px}
+  @media (hover:hover) and (pointer:fine){#mobile{display:none}}
+  @media(max-width:700px){#help{top:auto;bottom:155px;right:10px;max-width:180px;font-size:10px}#top{font-size:11px;max-width:70%}button{min-width:45px;min-height:43px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div id="top">
+    <div class="panel"><b>TITAN ROYALE</b> <span style="color:#8be0ff">BETA</span></div>
+    <div class="panel" id="hp">HP 100</div>
+    <div class="panel" id="ammo">RIFLE · 30 / 90</div>
+    <div class="panel" id="loot">MED 0 · GREN 1 · GLOO 2</div>
+  </div>
+  <div id="help" class="panel">PC: WASD move · Mouse aim · Click fire<br>Shift sprint · C crouch · Z prone<br>1–4 weapons · G grenade · Q gloo wall · E vehicle</div>
+  <div id="toast"></div>
+  <div id="status" class="panel">Plane drop incoming…</div>
+</div>
+<div id="mobile">
+  <div id="leftControls" class="controls"><div id="stick"><div id="nub"></div></div></div>
+  <div id="rightControls" class="controls">
+    <button data-act="fire">FIRE</button><button data-act="jump">JUMP</button><button data-act="crouch">CROUCH</button>
+    <button data-act="prone">PRONE</button><button data-act="grenade">GRENADE</button><button data-act="wall">GLOO</button>
+    <button data-act="loot">LOOT</button><button data-act="vehicle">CAR</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const canvas=document.querySelector('#game');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7)); renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x8dc7e8); scene.fog=new THREE.Fog(0x8dc7e8,90,360);
+const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,700);
+scene.add(new THREE.HemisphereLight(0xd9f0ff,0x50613b,2.0));
+const sun=new THREE.DirectionalLight(0xfff0d6,2.3); sun.position.set(-70,110,45); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); scene.add(sun);
+const mat=(c,r=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const groundMat=mat(0x527b43), hillMat=mat(0x647d4b), rockMat=mat(0x777d7b), houseMat=mat(0xc6b18b), roofMat=mat(0x704c3a);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,600),groundMat); ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+function box(x,y,z,sx,sy,sz,m){const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function hill(x,z,sx,sy,sz){const o=new THREE.Mesh(new THREE.ConeGeometry(1,1,7),hillMat);o.position.set(x,sy/2-1,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;scene.add(o)}
+for(let i=0;i<24;i++){const a=i/24*Math.PI*2;hill(Math.cos(a)*185,Math.sin(a)*185,28+Math.random()*22,30+Math.random()*45,28+Math.random()*22)}
+// Roads and scattered buildings
+const road= new THREE.Mesh(new THREE.PlaneGeometry(18,440),mat(0x4b4e4d));road.rotation.x=-Math.PI/2;road.position.set(0,.03,0);scene.add(road);
+const buildings=[];
+for(let i=0;i<28;i++){
+ const x=(Math.random()-.5)*230,z=(Math.random()-.5)*230;
+ if(Math.abs(x)<18)continue;
+ const w=9+Math.random()*7,d=8+Math.random()*7,h=5+Math.random()*3;
+ const b=box(x,h/2,z,w,h,d,houseMat); buildings.push(b);
+ box(x,h+.25,z,w+1,.5,d+1,roofMat);
+ // dark doorway
+ box(x+w*.15,1.1,z+d/2+.02,1.5,2.2,.12,mat(0x392b24));
+ // windows
+ for(const s of [-1,1]) box(x+s*w*.28,h*.58,z+d/2+.03,1.2,1,.12,mat(0x79b9c9));
+}
+// Trees
+for(let i=0;i<150;i++){const x=(Math.random()-.5)*290,z=(Math.random()-.5)*290;if(Math.abs(x)<17)continue;
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.35,.55,3,7),mat(0x60432d));trunk.position.set(x,1.5,z);trunk.castShadow=true;scene.add(trunk);
+ const crown=new THREE.Mesh(new THREE.ConeGeometry(2.2,5,7),mat(0x285a35));crown.position.set(x,5,z);crown.castShadow=true;scene.add(crown);
+}
+const player=new THREE.Group();scene.add(player);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.65,.9,4,8),mat(0x244e7a));body.position.y=1.15;body.castShadow=true;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.38,12,10),mat(0xd6a77c));head.position.y=2.15;head.castShadow=true;player.add(head);
+const marker=new THREE.Mesh(new THREE.CylinderGeometry(.75,.75,.08,20),mat(0x49d9ff));marker.position.y=.05;player.add(marker);
+const weapons=['RIFLE','SHOTGUN','PISTOL','SNIPER'];let weapon=0,ammo=30,med=0,gren=1,gloo=2,hp=100;
+const lootItems=[];
+function loot(x,z,type){const colors={ammo:0xf4d35e,med:0x55d98a,gren:0xe77c55,gloo:0x7be8ff,rifle:0xe8e8e8};const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),mat(colors[type]));mesh.position.set(x,.7,z);mesh.castShadow=true;scene.add(mesh);lootItems.push({mesh,type});}
+for(let i=0;i<45;i++){const x=(Math.random()-.5)*210,z=(Math.random()-.5)*210;loot(x,z,['ammo','med','gren','gloo','rifle'][i%5]);}
+const cars=[];
+for(let i=0;i<5;i++){const x=(Math.random()-.5)*180,z=(Math.random()-.5)*180;const c=new THREE.Group();scene.add(c);const base=new THREE.Mesh(new THREE.BoxGeometry(4,1.2,6),mat(0x2b6f9c));base.position.y=1; c.add(base);const cab=new THREE.Mesh(new THREE.BoxGeometry(3.2,1.2,2.8),mat(0x8dc7d8));cab.position.set(0,2,0);c.add(cab);for(const xx of [-1.65,1.65])for(const zz of [-2,2]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.65,.65,.35,12),mat(0x202020));wh.rotation.z=Math.PI/2;wh.position.set(xx,.6,zz);c.add(wh)}c.position.set(x,0,z);cars.push(c);}
+const bots=[];
+for(let i=0;i<8;i++){const g=new THREE.Group();scene.add(g);const bm=new THREE.Mesh(new THREE.CapsuleGeometry(.6,.9,4,8),mat(0x8c3434));bm.position.y=1.1;g.add(bm);g.position.set((Math.random()-.5)*170,0,(Math.random()-.5)*170);bots.push({g,hp:100,dir:Math.random()*6.28});}
+let parachuting=true,dropY=95,vehicle=-1,crouch=false,prone=false,fire=false,toastTimer=0;
+player.position.set(0,0,0);
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Digit')){weapon=Math.max(0,Math.min(3,Number(e.code.slice(5))-1));updateHUD()}if(e.code==='KeyG')throwGrenade();if(e.code==='KeyQ')placeWall();if(e.code==='KeyE')toggleVehicle();if(e.code==='KeyC'){crouch=!crouch;prone=false;setPosture()}if(e.code==='KeyZ'){prone=!prone;crouch=false;setPosture()}});
+addEventListener('keyup',e=>keys[e.code]=false);
+let yaw=0, pitch=-.18, pointerDown=false, lastX=0,lastY=0;
+canvas.addEventListener('pointerdown',e=>{pointerDown=true;lastX=e.clientX;lastY=e.clientY;if(e.pointerType==='mouse')fire=true;});
+addEventListener('pointerup',()=>{pointerDown=false;fire=false});
+addEventListener('pointermove',e=>{if(pointerDown&&e.pointerType==='mouse'){yaw-=(e.clientX-lastX)*.004;pitch=Math.max(-.65,Math.min(.3,pitch-(e.clientY-lastY)*.003));lastX=e.clientX;lastY=e.clientY;}});
+function setPosture(){body.scale.y=prone?.45:crouch?.72:1;body.position.y=prone?.48:crouch?.85:1.15;head.position.y=prone?.9:crouch?1.55:2.15;}
+function say(s){document.querySelector('#toast').textContent=s;toastTimer=2}
+function updateHUD(){document.querySelector('#hp').textContent='HP '+hp;document.querySelector('#ammo').textContent=weapons[weapon]+' · '+ammo+' / 90';document.querySelector('#loot').textContent=`MED ${med} · GREN ${gren} · GLOO ${gloo}`;}
+function throwGrenade(){if(gren>0){gren--;const p=new THREE.Mesh(new THREE.SphereGeometry(.35,10,8),mat(0xd77a45));p.position.copy(player.position).add(new THREE.Vector3(0,1,0));scene.add(p);let t=0;const start=p.position.clone();const target=start.clone().add(new THREE.Vector3(Math.sin(yaw)*13,0,Math.cos(yaw)*13));const anim=()=>{t+=.04;p.position.lerpVectors(start,target,Math.min(1,t));p.position.y=1+Math.sin(Math.min(1,t)*Math.PI)*5;if(t<1)requestAnimationFrame(anim);else{scene.remove(p);const boom=new THREE.Mesh(new THREE.SphereGeometry(4,12,8),new THREE.MeshBasicMaterial({color:0xffa44d,transparent:true,opacity:.4}));boom.position.copy(target);scene.add(boom);setTimeout(()=>scene.remove(boom),250)}};anim();say('Grenade thrown!');updateHUD()}else say('No grenades left');}
+function placeWall(){if(gloo>0){gloo--;const wall=box(player.position.x+Math.sin(yaw)*4,1.7,player.position.z+Math.cos(yaw)*4,7,3.4,.6,mat(0x72dcf0,.4));wall.material.transparent=true;wall.material.opacity=.78;say('Gloo wall placed');updateHUD()}else say('No gloo walls left');}
+function toggleVehicle(){if(vehicle<0){let best=-1,dist=9;cars.forEach((c,i)=>{let d=c.position.distanceTo(player.position);if(d<dist){dist=d;best=i}});if(best>=0){vehicle=best;say('Vehicle entered');}else say('Move closer to a vehicle');}else{vehicle=-1;say('Vehicle exited');}}
+function collect(){for(let i=lootItems.length-1;i>=0;i--){const it=lootItems[i];if(it.mesh.position.distanceTo(player.position.clone().add(new THREE.Vector3(0,.7,0)))<3){if(it.type==='med')med++;if(it.type==='gren')gren++;if(it.type==='gloo')gloo++;if(it.type==='ammo')ammo+=15;if(it.type==='rifle')weapon=0;scene.remove(it.mesh);lootItems.splice(i,1);say('Loot collected: '+it.type.toUpperCase());updateHUD();}}}
+function shoot(){if(ammo<=0){say('Reload needed');return}ammo--;const dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));const start=player.position.clone().add(new THREE.Vector3(0,1.5,0));const end=start.clone().add(dir.multiplyScalar(65));const geo=new THREE.BufferGeometry().setFromPoints([start,end]);const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0xffe58a}));scene.add(line);setTimeout(()=>scene.remove(line),65);
+ bots.forEach(b=>{if(b.hp>0&&b.g.position.distanceTo(end)<13&&b.g.position.distanceTo(player.position)<65){b.hp-=weapon===1?55:weapon===3?80:25;if(b.hp<=0){b.g.visible=false;say('Bot eliminated!')}}});updateHUD();}
+let lastShot=0;
+const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+ if(parachuting){dropY-=dt*12;player.position.y=Math.max(0,dropY);if(dropY<=0){parachuting=false;player.position.y=0;say('Landed — loot up!')}}
+ let mx=0,mz=0;if(keys.KeyW) mz-=1;if(keys.KeyS)mz+=1;if(keys.KeyA)mx-=1;if(keys.KeyD)mx+=1;
+ const mobileMove=window.mobileMove||{x:0,y:0};mx+=mobileMove.x;mz-=mobileMove.y;
+ const len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len}
+ if(!parachuting&&vehicle<0){const speed=keys.ShiftLeft?15:prone?2.2:crouch?3.3:8;const ca=Math.cos(yaw),sa=Math.sin(yaw);player.position.x+=(mx*ca+mz*sa)*speed*dt;player.position.z+=(-mx*sa+mz*ca)*speed*dt;}
+ if(vehicle>=0){const c=cars[vehicle];if(keys.KeyW||Math.abs(mz)+Math.abs(mx)>.1){c.position.x+=Math.sin(yaw)*22*dt;c.position.z+=Math.cos(yaw)*22*dt;}player.position.copy(c.position);}
+ player.position.x=Math.max(-270,Math.min(270,player.position.x));player.position.z=Math.max(-270,Math.min(270,player.position.z));
+ if(keys.Space&&player.position.y===0&&!parachuting){player.position.y=.35;setTimeout(()=>player.position.y=0,300)}
+ if(keys.KeyR&&ammo<30)ammo=30;
+ if(keys.KeyF)collect();
+ if(fire||keys.Space===false&&keys.KeyV){if(performance.now()-lastShot> (weapon===1?700:weapon===3?950:160)){shoot();lastShot=performance.now()}}
+ bots.forEach(b=>{if(b.hp>0){b.dir+=Math.sin(performance.now()/1300+b.dir)*.002;b.g.position.x+=Math.sin(b.dir)*dt*1.5;b.g.position.z+=Math.cos(b.dir)*dt*1.5;b.g.lookAt(player.position.x,0,player.position.z)}});
+ const target=player.position.clone().add(new THREE.Vector3(0,2.2,0));
+ const camDist=vehicle>=0?13:9;
+ const desired=new THREE.Vector3(player.position.x-Math.sin(yaw)*camDist,player.position.y+5.5,player.position.z-Math.cos(yaw)*camDist);
+ camera.position.lerp(desired,.12);camera.lookAt(target);
+ if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)document.querySelector('#toast').textContent=''}
+ document.querySelector('#status').textContent=parachuting?'PLANE DROP · DESCENDING':`SURVIVE · ${bots.filter(b=>b.hp>0).length+1} LEFT`;
+ renderer.render(scene,camera);
+}
+animate();updateHUD();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');let stickId=null;
+stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);moveStick(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)moveStick(e)});
+stick.addEventListener('pointerup',e=>{if(e.pointerId===stickId){stickId=null;window.mobileMove={x:0,y:0};nub.style.transform='translate(0,0)'}});
+function moveStick(e){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let x=(e.clientX-cx)/42,y=(e.clientY-cy)/42;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}window.mobileMove={x,y};nub.style.transform=`translate(${x*34}px,${y*34}px)`}
+document.querySelectorAll('button[data-act]').forEach(b=>{const a=b.dataset.act;const start=e=>{e.preventDefault();if(a==='fire')fire=true;else if(a==='jump')keys.Space=true;else if(a==='crouch'){crouch=!crouch;prone=false;setPosture()}else if(a==='prone'){prone=!prone;crouch=false;setPosture()}else if(a==='grenade')throwGrenade();else if(a==='wall')placeWall();else if(a==='loot')collect();else if(a==='vehicle')toggleVehicle()};const end=()=>{if(a==='fire')fire=false;if(a==='jump')keys.Space=false};b.addEventListener('pointerdown',start);b.addEventListener('pointerup',end);b.addEventListener('pointerleave',end)});
+</script>
+</body></html>
